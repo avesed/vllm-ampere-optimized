@@ -48,6 +48,10 @@ IMG=<previous>  LOGDIR=out/old bash scripts/release-matrix/run.sh ...   # same b
   move. A pre-0.34 image ran W4A8 through Marlin, so those rows do not compare across that boundary.
 - `run.sh` first scans `MODELS` for lost-write holes (`ckpt_holes.py`, zeroed 4 MiB extents) and refuses
   to run if any checkpoint has them; list a known-holey checkpoint in `CKPT_HOLES_OK` to allow it.
+- `t13_qwen4` (Qwen4 bf16 KV, NVFP4 KV, NVFP4 KV + MTP, W4A8 + NVFP4 n-gram table + NVFP4 KV) needs an
+  image with Qwen4 support (0.5.1+) and two staged checkpoints: `Qwen4-35B-A3B-W4A16-AWQ` and
+  `Qwen4-35B-A3B-W4A16-AWQ-NVFP4PLE` (or set `Q4_CKPT` / `Q4NV_CKPT`; the published
+  `Avesed/Qwen4-35B-A3B-INT4-W4A16[-Engram-NVFP4]`). It has no older-image pair.
 - Containers carry the label `vllm-release-matrix=1`; cleanup only ever selects on that label.
 - Compare like with like: acceptance length per category and per sampling regime (`t6g_greedy` for draft
   code changes, `t6_spec`/`t6h_heads` sampled), perf as medians from `t10_perf` on both images.
