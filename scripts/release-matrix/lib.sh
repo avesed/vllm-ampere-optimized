@@ -21,11 +21,16 @@ matrix_cleanup(){
 
 # Remove one container, but only if it carries our label -- so a typo'd name is a no-op
 # instead of an outage.
+# A force-removed vLLM container can linger as a zombie ("PID is zombie and can not be killed") that
+# keeps the port and the GPUs for a while; retry until it is really gone, or the next serve() fails.
 matrix_rm(){
-  local c=$1
-  if [ "$(docker inspect -f '{{index .Config.Labels "vllm-release-matrix"}}' "$c" 2>/dev/null)" = "1" ]; then
+  local c=$1 i
+  for i in $(seq 1 36); do
+    [ "$(docker inspect -f '{{index .Config.Labels "vllm-release-matrix"}}' "$c" 2>/dev/null)" = "1" ] || return 0
     docker rm -f "$c" >/dev/null 2>&1
-  fi
+    sleep 5
+  done
+  echo "WARNING: container $c still present after 3 min" >> "$LOG"
   return 0
 }
 
@@ -37,11 +42,13 @@ serve(){ # name port model [extra docker args...] [--ARGS-- extra server args...
   while [ $# -gt 0 ] && [ "$1" != "--ARGS--" ]; do denv+=("$1"); shift; done
   [ $# -gt 0 ] && shift; sargs=("$@")
   matrix_rm "$name"
-  docker run -d --name "$name" --label "$MATRIX_LABEL" --gpus all --ipc=host --shm-size=8g \
+  local out
+  out=$(docker run -d --name "$name" --label "$MATRIX_LABEL" --gpus all --ipc=host --shm-size=8g \
     -v "$MODELS":/models:ro -p "$port":8000 "${denv[@]}" "$IMG" \
     --model "/models/$model" --served-model-name test \
     --tensor-parallel-size 2 --disable-custom-all-reduce --max-model-len 8192 \
-    --gpu-memory-utilization 0.85 "${sargs[@]}" >/dev/null 2>&1
+    --gpu-memory-utilization 0.85 "${sargs[@]}" 2>&1) || {
+    echo "DOCKER RUN FAILED: $(echo "$out" | tail -n 2)" >> "$LOG"; matrix_rm "$name"; return 1; }
   for i in $(seq 1 95); do
     curl -sf "http://127.0.0.1:$port/v1/models" >/dev/null 2>&1 && { echo "READY ${i}0s" >> "$LOG"; return 0; }
     docker ps --filter "name=^${name}$" --format '{{.Names}}' | grep -qx "$name" || {
@@ -98,7 +105,8 @@ for q in qs:
     try:
         d = json.load(urllib.request.urlopen(urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/chat/completions", b, {"Content-Type":"application/json"}), timeout=300))
-        t = d["choices"][0]["message"]["content"] or ""
+        m = d["choices"][0]["message"]  # thinking models: 300 tokens may all be reasoning
+        t = (m.get("reasoning") or m.get("reasoning_content") or "") + (m.get("content") or "")
     except Exception as e:
         hits += 1; print("  REQUEST FAILED:", type(e).__name__, str(e)[:100]); continue
     if "�" in t or re.search(r"(.{4,}?)\1{5,}", t, re.S):

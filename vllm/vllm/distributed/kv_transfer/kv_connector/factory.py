@@ -58,6 +58,15 @@ class KVConnectorFactory:
                 f"Connector {connector_cls.__name__} does not support HMA but "
                 f"HMA is enabled. Please set `--disable-hybrid-kv-cache-manager`."
             )
+        if (
+            role == KVConnectorRole.SCHEDULER
+            and config.num_hash_lookahead_tokens
+            and not connector_cls.supports_lookahead_block_hashes(kv_transfer_config)
+        ):
+            logger.warning(
+                "%s does not support hash lookahead; spec decode acceptance may drop.",
+                connector_cls.__name__,
+            )
 
         logger.info(
             "Creating v1 connector with name: %s and engine_id: %s",
@@ -246,13 +255,19 @@ KVConnectorFactory.register_connector(
 )
 
 KVConnectorFactory.register_connector(
+    "PrefillBenchConnector",
+    "vllm.distributed.kv_transfer.kv_connector.v1.prefill_bench_connector",
+    "PrefillBenchConnector",
+)
+
+KVConnectorFactory.register_connector(
     "MooncakeConnector",
     "vllm.distributed.kv_transfer.kv_connector.v1.mooncake.mooncake_connector",
     "MooncakeConnector",
 )
 KVConnectorFactory.register_connector(
     "MooncakeStoreConnector",
-    "vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store.connector",
+    "vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.connector",
     "MooncakeStoreConnector",
 )
 KVConnectorFactory.register_connector(

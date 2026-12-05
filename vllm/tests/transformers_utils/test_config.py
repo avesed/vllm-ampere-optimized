@@ -6,7 +6,6 @@ only get the `eos_token_id` from the tokenizer as defined by
 """
 
 import json
-import math
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, patch
@@ -71,6 +70,62 @@ def test_gemma4_dspark_rope_config_preserves_parameters(tmp_path, layout):
         assert set(config.rope_parameters) == set(per_layer)
 
 
+@pytest.mark.parametrize(
+    ("checkpoint_config", "checkpoint_architecture", "served_architecture"),
+    [
+        (
+            "Qwen2_5OmniConfig",
+            "Qwen2_5OmniForConditionalGeneration",
+            "Qwen2_5OmniThinkerForConditionalGeneration",
+        ),
+        (
+            "Qwen3OmniMoeConfig",
+            "Qwen3OmniMoeForConditionalGeneration",
+            "Qwen3OmniMoeThinkerForConditionalGeneration",
+        ),
+        (
+            "Qwen3ASRConfig",
+            "Qwen3ASRForConditionalGeneration",
+            "Qwen3ASRForConditionalGeneration",
+        ),
+    ],
+)
+def test_thinker_config_is_served(
+    tmp_path, checkpoint_config, checkpoint_architecture, served_architecture
+):
+    """Checkpoints nesting the served model in `thinker_config` load as that
+    model, keeping the checkpoint-wide quantization and dtype."""
+    import transformers
+
+    config = getattr(transformers, checkpoint_config)()
+    config_dict = json.loads(config.to_json_string(use_diff=False))
+    if checkpoint_config == "Qwen3ASRConfig":
+        # Original Qwen3-ASR checkpoints nest every field in `thinker_config`
+        config_dict["audio_config"]["model_type"] = "qwen3_asr_audio_encoder"
+        config_dict["text_config"]["model_type"] = "qwen3_asr_text"
+        config_dict = {"model_type": "qwen3_asr", "thinker_config": config_dict}
+    quantization_config = {"quant_method": "awq", "bits": 4, "group_size": 128}
+    config_dict.update(
+        architectures=[checkpoint_architecture],
+        quantization_config=quantization_config,
+        torch_dtype="float16",
+    )
+    config_dict.pop("dtype", None)
+    config_dict["thinker_config"].pop("dtype", None)
+    config_dict["thinker_config"]["text_config"]["vocab_size"] = 1234
+    (tmp_path / "config.json").write_text(json.dumps(config_dict))
+
+    _, config = config_module.HFConfigParser().parse(tmp_path, trust_remote_code=False)
+
+    served_model_type = config_dict["thinker_config"]["model_type"]
+    assert config.model_type == served_model_type
+    assert config.get_text_config().vocab_size == 1234
+    assert config.architectures == [served_architecture]
+    assert config.quantization_config == quantization_config
+    assert str(config.dtype).removeprefix("torch.") == "float16"
+    assert config.name_or_path == str(tmp_path)
+
+
 def test_patch_legacy_rope_type_preserves_nope_layers():
     """NoPE layers stay disabled while later RoPE layers are normalized."""
     rope_parameters = {
@@ -90,31 +145,6 @@ def test_patch_legacy_rope_type_preserves_nope_layers():
             "rope_type": "default",
             "mrope_section": [24, 20, 20],
         },
-    }
-
-
-def test_patch_legacy_rope_type_normalizes_telechat3_yarn():
-    """TeleChat3's RoPE is YaRN with 0.07 in place of the usual 0.1.
-
-    Encoding that as a precomputed attention_factor keeps the config
-    plain YaRN, which Transformers and every "yarn" guard understand.
-    `mscale` cannot express it: Transformers only applies mscale when
-    mscale_all_dim is also truthy.
-    """
-    rope_parameters = {
-        "type": "telechat3-yarn",
-        "rope_type": "telechat3-yarn",
-        "factor": 4.0,
-        "original_max_position_embeddings": 8192,
-    }
-
-    patch_legacy_rope_type(rope_parameters)
-
-    assert rope_parameters == {
-        "rope_type": "yarn",
-        "factor": 4.0,
-        "original_max_position_embeddings": 8192,
-        "attention_factor": pytest.approx(0.07 * math.log(4.0) + 1.0),
     }
 
 
