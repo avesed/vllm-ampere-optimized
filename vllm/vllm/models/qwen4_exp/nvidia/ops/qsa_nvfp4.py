@@ -20,17 +20,41 @@ logger = init_logger(__name__)
 
 
 @triton.jit
-def _store_qat_row(dst, x, HEAD_DIM: tl.constexpr):
+def _e4m3_rne_bits(v):
+    """E4M3 bits of fp32 `v` in [2**-9, 448], round-to-nearest-even (no cvt below sm_89)."""
+    bits = v.to(tl.int32, bitcast=True)
+    e = ((bits >> 23) & 0xFF) - 127
+    rn = bits + 0x7FFFF + ((bits >> 20) & 1)
+    normal = ((((rn >> 23) & 0xFF) - 120) << 3) | ((rn >> 20) & 7)
+    mant = (bits & 0x7FFFFF) | 0x800000
+    sh = tl.maximum(14 - e, 1)
+    sub = (mant + (1 << (sh - 1)) - 1 + ((mant >> sh) & 1)) >> sh
+    return tl.where(e >= -6, normal, sub)
+
+
+@triton.jit
+def _store_qat_row(dst, x, HEAD_DIM: tl.constexpr, SW_E4M3: tl.constexpr):
     groups = tl.reshape(x, (HEAD_DIM // 16, 16))
     abs_x = tl.abs(groups)
     amax = tl.max(tl.where(abs_x == abs_x, abs_x, float("inf")), axis=1)
-    scale = tl.clamp(amax * (1.0 / 6.0), 2.0**-9, 448.0).to(tl.float8e4nv)
-    scale_bytes = tl.where(
-        amax < float("inf"), scale.to(tl.uint8, bitcast=True), 0x7F
-    ).to(tl.uint8)
+    if SW_E4M3:
+        bits = _e4m3_rne_bits(tl.clamp(amax * (1.0 / 6.0), 2.0**-9, 448.0))
+        exp = bits >> 3
+        man = bits & 7
+        s = tl.where(
+            exp == 0,
+            man.to(tl.float32) * (1.0 / 512.0),
+            (((exp + 120) << 23) | (man << 20)).to(tl.float32, bitcast=True),
+        )[:, None]
+        scale_bytes = tl.where(amax < float("inf"), bits, 0x7F).to(tl.uint8)
+    else:
+        scale = tl.clamp(amax * (1.0 / 6.0), 2.0**-9, 448.0).to(tl.float8e4nv)
+        scale_bytes = tl.where(
+            amax < float("inf"), scale.to(tl.uint8, bitcast=True), 0x7F
+        ).to(tl.uint8)
+        s = scale.to(tl.float32)[:, None]
     # Scaled midpoints and alternating comparisons give round-to-nearest-even
     # without division rounding a value to the wrong side of a tie.
-    s = scale.to(tl.float32)[:, None]
     code = (
         (abs_x > 0.25 * s).to(tl.int32)
         + (abs_x >= 0.75 * s).to(tl.int32)
@@ -60,6 +84,7 @@ def _store_nvfp4_kernel(
     num_blocks,
     PAGE_SIZE: tl.constexpr,
     HEAD_DIM: tl.constexpr,
+    SW_E4M3: tl.constexpr,
 ):
     row = tl.program_id(0)
     head = tl.program_id(1)
@@ -81,7 +106,7 @@ def _store_nvfp4_kernel(
         + (slot % PAGE_SIZE) * stride_token
         + head * stride_head
     )
-    _store_qat_row(dst, x, HEAD_DIM)
+    _store_qat_row(dst, x, HEAD_DIM, SW_E4M3)
 
 
 def qsa_store_nvfp4_cache(
@@ -99,6 +124,7 @@ def qsa_store_nvfp4_cache(
         cache.shape[0],
         PAGE_SIZE=cache.shape[1],
         HEAD_DIM=rows.shape[2],
+        SW_E4M3=not current_platform.has_device_capability(89),
         num_warps=4,
     )
 
@@ -369,7 +395,7 @@ def qsa_nvfp4_paged_attention(
     out: torch.Tensor,
     gate: torch.Tensor,
 ) -> None:
-    """NVFP4 QSA paged attention via FlashInfer's default backend (SM89-90)."""
+    """NVFP4 QSA paged attention via FlashInfer's default backend (SM80-90)."""
     from flashinfer.sparse import qsa_sparse_paged_attention
 
     from ..qsa_hisparse import expand_qsa_block_indices
