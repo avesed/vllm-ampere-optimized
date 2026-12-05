@@ -98,7 +98,8 @@ for q in qs:
     try:
         d = json.load(urllib.request.urlopen(urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/chat/completions", b, {"Content-Type":"application/json"}), timeout=300))
-        t = d["choices"][0]["message"]["content"] or ""
+        m = d["choices"][0]["message"]  # thinking models: 300 tokens may all be reasoning
+        t = (m.get("reasoning") or m.get("reasoning_content") or "") + (m.get("content") or "")
     except Exception as e:
         hits += 1; print("  REQUEST FAILED:", type(e).__name__, str(e)[:100]); continue
     if "�" in t or re.search(r"(.{4,}?)\1{5,}", t, re.S):
