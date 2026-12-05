@@ -1,3 +1,7 @@
+> **Superseded by [0.5.1-beta.2](release_notes_v0.5.1-beta.2.md).** This beta fails to start with
+> `--kv-cache-dtype nvfp4` on sm_89 and newer GPUs, and its NVFP4 prefill numbers below were single prompts;
+> measured over five prompts each, NVFP4 prefill is not slower than bf16.
+
 **Beta. vLLM main @ d4d5313 (2026-12-05, between v0.35.0rc1 and v0.35.0), FlashInfer 0.7.6.post1.**
 
 This beta exists for **Qwen4** (Qwen4-35B-A3B and other `Qwen4MoeForConditionalGeneration` checkpoints),

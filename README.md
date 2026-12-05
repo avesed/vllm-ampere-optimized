@@ -11,9 +11,9 @@ RTX 3090-class machines.
 
 **Image:** [`ghcr.io/avesed/vllm-ampere-optimized`](https://github.com/avesed/vllm-ampere-optimized/pkgs/container/vllm-ampere-optimized)
 
-**Beta `:0.5.1-beta.1`** — vLLM main @ d4d5313 with FlashInfer 0.7.6.post1, for **Qwen4** (upstream support landed
-after v0.35.0rc1). See its [release notes](docs/release_notes_v0.5.1-beta.1.md). `:latest` stays on 0.5.0 until
-vLLM v0.35.0 is tagged.
+**Beta `:0.5.1-beta.2`** — vLLM main @ d4d5313 with FlashInfer 0.7.6.post1, for **Qwen4** (upstream support landed
+after v0.35.0rc1). See the [beta.2](docs/release_notes_v0.5.1-beta.2.md) and
+[beta.1](docs/release_notes_v0.5.1-beta.1.md) release notes. `:latest` stays on 0.5.0 until vLLM v0.35.0 is tagged.
 
 ## What's in it
 
@@ -36,7 +36,7 @@ vLLM v0.35.0 is tagged.
   FlexAttention packed-KV fix.
 - **Qwen4's NVFP4 KV cache on sm_80/sm_86** (beta). Upstream allows `--kv-cache-dtype nvfp4` on Qwen4 from
   sm_89 only; the fork rounds the cache writer's e4m3 scales in software below sm_89, bit-exact with the hardware
-  cast. 2.3× the KV tokens of a bf16 cache, for ~7% single-stream decode.
+  cast. 2.3× the KV tokens of a bf16 cache at about the same single-stream speed.
 - **A release gate.** Every image passes `scripts/release-matrix/` on 2× RTX 3090 before it is published.
 
 `vllm/` carries the edits baked in — the vendored tree *is* the fork, and nothing applies `patches/` (it is the
@@ -94,9 +94,9 @@ docker run --gpus all --ipc=host -p 8000:8000 \
 - **Speculative decoding:** MTP K=2 is the default recommendation. DFlash and DSpark heads load as published.
   DSpark accepted almost nothing on long, off-distribution prompts in our runs (stock vLLM behaves the same),
   so check it on your traffic.
-- **Qwen4 (`:0.5.1-beta.1`):** `--trust-remote-code --reasoning-parser qwen4`. Add `--kv-cache-dtype nvfp4` when
-  many long requests run at once: on 2× RTX 3090 (W4A16, 64k context) it holds 1.26M KV tokens instead of 546k,
-  while single-stream decode drops 129 → 120 tok/s and prefill 22–31%. For one user, keep the bf16 cache.
+- **Qwen4 (`:0.5.1-beta.2`):** `--trust-remote-code --reasoning-parser qwen4`. `--kv-cache-dtype nvfp4`, the
+  format Qwen4 was trained with, holds 1.26M KV tokens instead of 546k on 2× RTX 3090 (W4A16, 64k context) at the
+  same single-stream decode (133 tok/s) and prefill.
   The Humming W4A8 flags above work on Qwen4's experts too, together with the NVFP4 n-gram table and NVFP4 KV.
 - **Hybrid models and prefix caching:** on Qwen3.5-family models prefix caching splits prefill chunks to save
   recurrent state; on the 35B-A3B that cost 29% of cold 8k prefill. `--no-enable-prefix-caching` wins when
@@ -117,7 +117,7 @@ after it.
   - Qwen3.6-27B: [INT4-W4A16](https://huggingface.co/Avesed/Qwen3.6-27B-INT4-W4A16) · [INT8-W8A8](https://huggingface.co/Avesed/Qwen3.6-27B-INT8-W8A8) — int4: GSM8K 96.8% / MMLU-Pro 82.4%
   - Qwen3.6-35B-A3B (MoE): [INT4-W4A16](https://huggingface.co/Avesed/Qwen3.6-35B-A3B-INT4-W4A16) · [INT8-W8A8](https://huggingface.co/Avesed/Qwen3.6-35B-A3B-INT8-W8A8) — int4: GSM8K 96.8% / MMLU-Pro 80.2%
   - DSpark draft head: [Avesed/Qwen3.6-27B-DSpark](https://huggingface.co/Avesed/Qwen3.6-27B-DSpark)
-  - Qwen4-35B-A3B (MoE, needs `:0.5.1-beta.1` or upstream vLLM with Qwen4): [INT4-W4A16](https://huggingface.co/Avesed/Qwen4-35B-A3B-INT4-W4A16) · [INT4-W4A16 with an NVFP4 n-gram table](https://huggingface.co/Avesed/Qwen4-35B-A3B-INT4-W4A16-Engram-NVFP4) (recommended for 2× 24 GB) · [INT8-W8A8](https://huggingface.co/Avesed/Qwen4-35B-A3B-INT8-W8A8) — int4: GPQA-Diamond 86.1% (BF16 86.6%)
+  - Qwen4-35B-A3B (MoE, needs `:0.5.1-beta.2` or upstream vLLM with Qwen4): [INT4-W4A16](https://huggingface.co/Avesed/Qwen4-35B-A3B-INT4-W4A16) · [INT4-W4A16 with an NVFP4 n-gram table](https://huggingface.co/Avesed/Qwen4-35B-A3B-INT4-W4A16-Engram-NVFP4) (recommended for 2× 24 GB) · [INT8-W8A8](https://huggingface.co/Avesed/Qwen4-35B-A3B-INT8-W8A8) — int4: GPQA-Diamond 86.1% (BF16 86.6%)
 - **Quantize your own:** `python quantize/quantize_w4a8.py <hf-model> <out-dir>` — best quality = the AWQ + mse + g32 recipe in [`quantize/README.md`](quantize/README.md)
 
 ## Credits
