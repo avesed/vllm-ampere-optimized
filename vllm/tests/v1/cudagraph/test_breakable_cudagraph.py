@@ -40,7 +40,8 @@ def _enable_breakable_cudagraph(monkeypatch: pytest.MonkeyPatch):
     envs.disable_envs_cache()
 
 
-def test_piecewise_capture_builds_fresh_metadata_for_both_passes():
+@pytest.mark.parametrize("use_breakable", [False, True])
+def test_piecewise_capture_rebuilds_metadata_only_for_breakable_graphs(use_breakable):
     from vllm.config import CUDAGraphMode
     from vllm.v1.worker.gpu.cudagraph_utils import (
         BatchExecutionDescriptor,
@@ -52,20 +53,17 @@ def test_piecewise_capture_builds_fresh_metadata_for_both_passes():
     manager.device = torch.device("cpu")
     manager._capture_descs = {CUDAGraphMode.PIECEWISE: [desc]}
     manager._graphs_captured = False
-    manager.use_breakable_cg = True
+    manager.use_breakable_cg = use_breakable
     manager.ubatch_runner = None
 
-    create_calls = []
     forward_calls = []
 
-    def create_forward_fn(desc_arg, warmup):
+    def create_forward_fn(desc_arg):
         assert desc_arg == desc
-        metadata = {"layer": object()}
-        create_calls.append((warmup, metadata))
+        metadata = object()
 
         def forward_fn(cg_mode):
-            assert metadata
-            forward_calls.append((warmup, cg_mode, metadata))
+            forward_calls.append((cg_mode, metadata))
 
         return forward_fn
 
@@ -83,12 +81,11 @@ def test_piecewise_capture_builds_fresh_metadata_for_both_passes():
         manager.capture(create_forward_fn)
 
     assert manager.capture_stream is capture_stream
-    assert [warmup for warmup, _ in create_calls] == [True, False]
-    assert [mode for _, mode, _ in forward_calls] == [
+    assert [mode for mode, _ in forward_calls] == [
         CUDAGraphMode.NONE,
         CUDAGraphMode.PIECEWISE,
     ]
-    assert create_calls[0][1] is not create_calls[1][1]
+    assert (forward_calls[0][1] is not forward_calls[1][1]) == use_breakable
 
 
 @pytest.fixture(autouse=True)
@@ -106,9 +103,9 @@ def _reset_breakable_tls():
 def cuda_capture_stream():
     """A non-default CUDA stream suitable for cudagraph capture.
 
-    ``CUDAGraph.capture_begin`` refuses to capture from the default
+    `CUDAGraph.capture_begin` refuses to capture from the default
     stream, so all capture-using tests need to run under
-    ``torch.cuda.stream(...)`` for a separate stream.
+    `torch.cuda.stream(...)` for a separate stream.
     """
     if not HAS_DEVICE_GRAPH:
         pytest.skip("CUDA or XPU graph required")
@@ -364,6 +361,35 @@ def test_capture_with_no_eager_break_records_one_graph(cuda_capture_stream):
     assert cap.num_eager_breaks == 0
 
 
+def test_shutdown_allows_recapture_with_live_outputs(cuda_capture_stream):
+    """A previous engine's graph outputs can outlive its graphs and shutdown."""
+    from vllm.compilation.breakable_cudagraph import BreakableCUDAGraphCapture
+    from vllm.config import VllmConfig
+    from vllm.v1.worker.gpu.shutdown import free_before_shutdown
+
+    vllm_config = VllmConfig()
+    free_before_shutdown(vllm_config)
+    x = torch.ones(4, device=DEVICE_TYPE)
+    first = BreakableCUDAGraphCapture(pool=current_platform.get_global_graph_pool())
+    with first:
+        old_output = x + 1
+    first.replay()
+    torch.accelerator.synchronize()
+    del first
+
+    free_before_shutdown(vllm_config)
+    torch.accelerator.empty_cache()
+
+    second = BreakableCUDAGraphCapture(pool=current_platform.get_global_graph_pool())
+    with second:
+        new_output = x + 2
+    x.fill_(3)
+    second.replay()
+    torch.accelerator.synchronize()
+    assert torch.equal(old_output, torch.full_like(x, 2))
+    assert torch.equal(new_output, torch.full_like(x, 5))
+
+
 def test_add_eager_creates_alternating_graph_eager_graph(cuda_capture_stream):
     from vllm.compilation.breakable_cudagraph import BreakableCUDAGraphCapture
 
@@ -404,7 +430,7 @@ def test_capture_replay_matches_eager_simple(cuda_capture_stream):
     Note: during capture, the *captured* kernels are recorded but NOT
     executed (that's CUDA-graph semantics). Only the eager segments
     actually mutate state at capture time. So we check correctness after
-    ``replay()``, not after ``with cap:`` exits.
+    `replay()`, not after `with cap:` exits.
     """
     from vllm.compilation.breakable_cudagraph import BreakableCUDAGraphCapture
 
@@ -647,7 +673,7 @@ def test_exception_in_body_clears_active(cuda_capture_stream):
 def test_nested_decorated_op_runs_inline(cuda_capture_stream):
     """A decorated op invoked from inside another decorated op's eager
     body must execute inline -- starting a second eager break mid-flight
-    corrupts the segment state and explodes ``_begin_segment``'s assert.
+    corrupts the segment state and explodes `_begin_segment`'s assert.
 
     This mirrors the deepseek_v4_attention case where the outer attention
     op's impl internally dispatches sparse_attn_indexer (also decorated).
