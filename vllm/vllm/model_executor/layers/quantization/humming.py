@@ -414,7 +414,7 @@ class HummingLinearMethod(LinearMethodBase):
                     for name, _ in list(layer.named_parameters()):
                         if name != "bias":
                             delattr(layer, name)
-                    self.__class__ = UnquantizedLinearMethod  # type: ignore
+                    self.__class__ = UnquantizedLinearMethod
                     # [Ampere fork] upstream #68194: the swap skips __init__.
                     UnquantizedLinearMethod.__init__(self)
                     tensor = torch.empty(
