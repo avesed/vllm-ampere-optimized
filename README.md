@@ -90,9 +90,9 @@ docker run --gpus all --ipc=host -p 8000:8000 \
 - **fp16 accumulation (W4A16 only):** `--quantization humming --dtype half -e VLLM_HUMMING_USE_F16_ACCUM=1`.
   Humming accepts it only for fp16 activations; it doubles peak MMA throughput on GA10x at the cost of
   precision (27B 8k prefill 2225 → 3193 tok/s here).
-- **Speculative decoding:** MTP K=2 is the default recommendation. DFlash and DSpark heads load as published.
-  DSpark accepted almost nothing on long, off-distribution prompts in our runs (stock vLLM behaves the same),
-  so check it on your traffic.
+- **Speculative decoding:** MTP K=2 is the default recommendation. DFlash heads load as published. DSpark
+  runs on upstream's implementation and is not part of the release gate; it accepted almost nothing on long,
+  off-distribution prompts in our runs (stock vLLM behaves the same), so check it on your traffic.
 - **Qwen4 (`:0.5.1`):** `--trust-remote-code --reasoning-parser qwen4`. `--kv-cache-dtype nvfp4`, the
   format Qwen4 was trained with, holds 1.26M KV tokens instead of 546k on 2× RTX 3090 (W4A16, 64k context) at the
   same single-stream decode (133 tok/s) and prefill.
