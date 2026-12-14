@@ -49,7 +49,7 @@ PY
 
 if [ "${T10_SKIP_PLAIN:-0}" != 1 ]; then
 say "T10.1 27B W4A16, no spec: decode (ctx ~200) + prefill (~8k, prefix cache off)"
-if serve t10-plain 8190 Qwen3.6-27B-W4A16 --ARGS-- --max-model-len 20000 --max-num-seqs 64 \
+if serve t10-plain 8190 "$M27" --ARGS-- --max-model-len 20000 --max-num-seqs 64 \
      --no-enable-prefix-caching; then
   bench 8190 decode 150 400; bench 8190 prefill 7000 8
 fi
@@ -57,7 +57,7 @@ matrix_rm t10-plain
 fi
 
 say "T10.2 27B W4A16 + MTP K=2: decode at ctx ~200 and ~16k (FA2 kvcache verify on)"
-if serve t10-mtp 8190 Qwen3.6-27B-W4A16 --ARGS-- --max-model-len 20000 --max-num-seqs 64 \
+if serve t10-mtp 8190 "$M27" --ARGS-- --max-model-len 20000 --max-num-seqs 64 \
      --no-enable-prefix-caching \
      --speculative-config '{"method":"mtp","num_speculative_tokens":2}'; then
   bench 8190 decode 150 400; bench 8190 decode 14000 400
@@ -69,7 +69,7 @@ matrix_rm t10-mtp
 # the verify kernel and the rest of the spec step.
 if [ "${T10_VERIFY_AB:-0}" = 1 ]; then
 say "T10.3 27B W4A16 + MTP K=2 with VLLM_FA2_KVCACHE_VERIFY=0"
-if serve t10-mtp-off 8190 Qwen3.6-27B-W4A16 -e VLLM_FA2_KVCACHE_VERIFY=0 --ARGS-- --max-model-len 20000 \
+if serve t10-mtp-off 8190 "$M27" -e VLLM_FA2_KVCACHE_VERIFY=0 --ARGS-- --max-model-len 20000 \
      --max-num-seqs 64 --no-enable-prefix-caching \
      --speculative-config '{"method":"mtp","num_speculative_tokens":2}'; then
   bench 8190 decode 150 400; bench 8190 decode 14000 400

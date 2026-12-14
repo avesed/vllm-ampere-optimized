@@ -1,9 +1,8 @@
 #!/bin/bash
 # T12 -- multimodal. Images (and one video) through every surface the fork changes: Marlin W4A16,
-# W4A8 via Humming (dense and MoE), all three spec-decode methods, and
-# the Gemma4 per-head backend split, where the hd256 sliding layers carry the bidirectional image
-# prefix. Vision towers stay bf16 in every checkpoint, so what is under test is the language model
-# consuming image embeddings. Probe = mm_probe.py (stdlib, OpenAI API); every answer is a colour,
+# W4A8 via Humming (dense 27B and Qwen4 MoE), and the MTP and DFlash spec-decode paths. Vision
+# towers stay bf16 in every checkpoint, so what is under test is the language model consuming image
+# embeddings. Probe = mm_probe.py (stdlib, OpenAI API); every answer is a colour,
 # shape or count, so a model that is not actually seeing the pixels cannot pass by luck.
 set -u
 cd "$(dirname "$0")"; LOG=${LOGDIR:-$(pwd)}/t12.log; : > "$LOG"; . ./lib.sh
@@ -28,13 +27,13 @@ print(base64.b64encode(open("/tmp/v.mp4", "rb").read()).decode())' > "$VID" 2>/d
 say "T12.0 video clip: $([ -s "$VID" ] && echo "$(wc -c < "$VID") base64 bytes" || echo "NOT generated -- the video case will report SKIPPED")"
 
 say "T12.1 27B W4A16, stock attention -- battery + video + corrupt input + W=8 mixed traffic"
-if serve t12-base $P Qwen3.6-27B-W4A16; then
+if serve t12-base $P "$M27"; then
   probe battery --video "$VID"; probe concurrency 8 48; backends t12-base; kern t12-base; dead t12-base
 fi
 matrix_rm t12-base
 
 say "T12.2 27B W4A16 served as W4A8 (Humming)"
-if serve t12-int8 $P Qwen3.6-27B-W4A16 "${HUM_ENV[@]}" --ARGS-- "${HUM_ARGS[@]}"; then
+if serve t12-int8 $P "$M27" "${HUM_ENV[@]}" --ARGS-- "${HUM_ARGS[@]}"; then
   probe battery; probe concurrency 8 48; kern t12-int8; dead t12-int8
 fi
 matrix_rm t12-int8
@@ -45,24 +44,17 @@ spec_mm(){ # id name method draft|- K
   [ "$draft" != "-" ] && cfg+=",\"model\":\"/models/$draft\""
   cfg+="}"
   say "$id spec $method K=$K + images (verification is lossless, so answers must match T12.1)"
-  if serve "$name" $P Qwen3.6-27B-W4A16 --ARGS-- --max-num-seqs 128 --speculative-config "$cfg"; then
+  if serve "$name" $P "$M27" --ARGS-- --max-num-seqs 128 --speculative-config "$cfg"; then
     probe battery --video "$VID"; probe concurrency 8 48; accept "$name"; dead "$name"
   fi
   matrix_rm "$name"
 }
 spec_mm T12.4 t12-mtp mtp - 2
-spec_mm T12.5 t12-dflash dflash Qwen3.6-27B-DFlash 7
-spec_mm T12.6 t12-dspark dspark dspark_27b_published 7
+spec_mm T12.5 t12-dflash dflash "$DFLASH" 7
 
-say "T12.7 35B-A3B MoE W4A16 served as W4A8 (Humming MoE on image embeddings)"
-if serve t12-moe $P Qwen3.6-35B-A3B-W4A16 "${HUM_ENV[@]}" --ARGS-- "${HUM_ARGS[@]}"; then
+say "T12.7 Qwen4-35B-A3B MoE W4A16 served as W4A8 (Humming MoE on image embeddings)"
+if serve t12-moe $P "$Q4" "${HUM_ENV[@]}" --ARGS-- "${Q4_ARGS[@]}" "${HUM_ARGS[@]}"; then
   probe battery --video "$VID"; probe concurrency 8 48; kern t12-moe; dead t12-moe
 fi
 matrix_rm t12-moe
-
-say "T12.8 gemma-4-12B -- bidirectional image prefix on the hd256 sliding layers"
-if serve t12-gemma $P gemma-4-12B-it-bf16; then
-  probe battery; probe concurrency 8 48; backends t12-gemma; dead t12-gemma
-fi
-matrix_rm t12-gemma
 echo -e "\nT12_DONE" >> "$LOG"

@@ -12,6 +12,15 @@
 : "${IMG:?set IMG}"; : "${MODELS:?set MODELS}"; : "${LOGDIR:=$(pwd)}"
 MATRIX_LABEL="vllm-release-matrix=1"
 
+# Staged checkpoints (names under $MODELS). Override per run to point a block at another copy.
+M27=${M27_CKPT:-Qwen3.8-27B-W4A16}            # dense 27B hybrid GDN, W4A16 + MTP head, vision
+DFLASH=${DFLASH_HEAD:-Qwen3.6-27B-DFlash}     # z-lab DFlash head; same shape as the 3.8 target
+Q4=${Q4_CKPT:-Qwen4-35B-A3B-W4A16-AWQ}        # MoE, W4A16 AWQ + MTP head, vision
+# Qwen4 runs the remote-code qwen4_exp model and its reasoning parser; text-only blocks also skip the
+# vision tower.
+Q4_ARGS=(--trust-remote-code --reasoning-parser qwen4)
+Q4_NOMM=(--limit-mm-per-prompt '{"image":0,"video":0}')
+
 # Remove ONLY containers this matrix created. Selects on the label, never on a name.
 matrix_cleanup(){
   local ids; ids=$(docker ps -aq --filter "label=$MATRIX_LABEL")

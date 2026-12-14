@@ -4,7 +4,7 @@
 # texts are retained so a hit can be judged rather than guessed at.
 #
 # Abnormal start = an output that does not open with the target's thinking preamble ("Here's a
-# thinking process" / "Thinking Process:" on Qwen3.6). It is ~10x more sensitive than the
+# thinking process" / "Thinking Process:" on Qwen3.6 / 3.8). It is ~10x more sensitive than the
 # 8-identical-lines canary: the 0.31 async accepted-count race (upstream #51571) showed up as 0.9%
 # abnormal starts ("Here for's for 9 the") but only 0.16% fully degenerate outputs. Expected rate
 # with spec decode off, or on a healthy spec path, is 0 in thousands.
@@ -60,8 +60,8 @@ PY
 }
 
 say "T9.1 soak ${MINUTES}min -- 27B-W4A16 + DFlash K=7, W=16"
-if serve t9-soak 8186 Qwen3.6-27B-W4A16 --ARGS-- --max-num-seqs 128 \
-     --speculative-config '{"method":"dflash","model":"/models/Qwen3.6-27B-DFlash","num_speculative_tokens":7}'; then
+if serve t9-soak 8186 "$M27" --ARGS-- --max-num-seqs 128 \
+     --speculative-config "{\"method\":\"dflash\",\"model\":\"/models/$DFLASH\",\"num_speculative_tokens\":7}"; then
   soak dflash "$MINUTES"
   echo "engine alive at end: $(docker ps --filter 'name=^t9-soak$' --format '{{.Names}}' | grep -cx t9-soak)" >> "$LOG"
   echo "engine deaths: $(docker logs t9-soak 2>&1 | grep -ac 'EngineDeadError\|EngineCore encountered a fatal error')" >> "$LOG"
@@ -70,7 +70,7 @@ fi
 matrix_rm t9-soak
 
 say "T9.2 soak ${MINUTES}min -- 27B-W4A16 + MTP K=2, default env, W=16"
-if serve t9-soak 8186 Qwen3.6-27B-W4A16 --ARGS-- --max-num-seqs 128 \
+if serve t9-soak 8186 "$M27" --ARGS-- --max-num-seqs 128 \
      --speculative-config '{"method":"mtp","num_speculative_tokens":2}'; then
   soak mtp "$MINUTES"
   echo "engine alive at end: $(docker ps --filter 'name=^t9-soak$' --format '{{.Names}}' | grep -cx t9-soak)" >> "$LOG"

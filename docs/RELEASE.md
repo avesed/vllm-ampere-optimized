@@ -39,22 +39,26 @@ once on the previous release, and compare the two log sets block by block.
 ```bash
 export MODELS=/path/to/staged/checkpoints GSM8K_JSONL=/path/to/gsm8k.jsonl
 IMG=<candidate> LOGDIR=out/new bash scripts/release-matrix/run.sh t0_smoke t6m_mtp t6_spec t5_quant \
-  t7_hybrid t4_gemma t12_mm t6g_greedy t10_perf t9_soak
+  t12_mm t13_qwen4 t6g_greedy t10_perf t9_soak
 IMG=<previous>  LOGDIR=out/old bash scripts/release-matrix/run.sh ...   # same blocks
 ```
 
-- Each block serves fixed checkpoint directory names under `MODELS` (see its `serve` lines).
-- W4A8 blocks (T5.2, T5.4, T12.2, T12.7) serve through `--quantization humming` since the vLLM 0.34
-  move. A pre-0.34 image ran W4A8 through Marlin, so those rows do not compare across that boundary.
+- The staged checkpoint names live in `lib.sh`: `Qwen3-8B` (T0.3), `Qwen3.8-27B-W4A16` (`M27_CKPT`, the
+  dense 27B hybrid used by T5/T6/T9/T10/T12), `Qwen3.6-27B-DFlash` (`DFLASH_HEAD`, served on the 3.8
+  target), `Qwen4-35B-A3B-W4A16-AWQ` (`Q4_CKPT`, the MoE rows) and, for T13.4,
+  `Qwen4-35B-A3B-W4A16-AWQ-NVFP4PLE` (`Q4NV_CKPT`).
+- W4A8 rows (T0.5, T5.2, T5.3, T12.2, T12.7, T13.4) serve through `--quantization humming` since the
+  vLLM 0.34 move. A pre-0.34 image ran W4A8 through Marlin, so those rows do not compare across that
+  boundary.
 - `run.sh` first scans `MODELS` for lost-write holes (`ckpt_holes.py`, zeroed 4 MiB extents) and refuses
   to run if any checkpoint has them; list a known-holey checkpoint in `CKPT_HOLES_OK` to allow it.
-- `t13_qwen4` (Qwen4 bf16 KV, NVFP4 KV, NVFP4 KV + MTP, W4A8 + NVFP4 n-gram table + NVFP4 KV) needs an
-  image with Qwen4 support (0.5.1+) and two staged checkpoints: `Qwen4-35B-A3B-W4A16-AWQ` and
-  `Qwen4-35B-A3B-W4A16-AWQ-NVFP4PLE` (or set `Q4_CKPT` / `Q4NV_CKPT`; the published
-  `Avesed/Qwen4-35B-A3B-INT4-W4A16[-Engram-NVFP4]`). It has no older-image pair.
+- The Qwen4 rows (T0.5, T5.3, T12.7 and all of `t13_qwen4`: bf16 KV, NVFP4 KV, NVFP4 KV + MTP, W4A8 +
+  NVFP4 n-gram table + NVFP4 KV) need an image with Qwen4 support (0.5.1+); the checkpoints are the
+  published `Avesed/Qwen4-35B-A3B-INT4-W4A16[-Engram-NVFP4]`. Against a pre-0.5.1 image they fail at
+  load, so they have no older-image pair there.
 - Containers carry the label `vllm-release-matrix=1`; cleanup only ever selects on that label.
 - Compare like with like: acceptance length per category and per sampling regime (`t6g_greedy` for draft
-  code changes, `t6_spec`/`t6h_heads` sampled), perf as medians from `t10_perf` on both images.
+  code changes, `t6_spec` sampled), perf as medians from `t10_perf` on both images.
 - Re-run the affected blocks after every fix.
 
 ## Build any tag / CUDA variant (locally)

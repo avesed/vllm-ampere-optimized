@@ -66,8 +66,8 @@ say "T0.4 runner: MRv2 is the only runner since vLLM 0.34; the image must not pi
 echo "  image env pin: $(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$IMG" \
   | grep -c '^VLLM_USE_V2_MODEL_RUNNER=') (expect 0)" >> "$LOG"
 
-say "T0.5 Humming W4A8 35B-A3B MoE loads (crashes at load without the carried #68194 fix)"
-if serve t0-hum 8180 Qwen3.6-35B-A3B-W4A16 "${HUM_ENV[@]}" --ARGS-- "${HUM_ARGS[@]}"; then
+say "T0.5 Humming W4A8 Qwen4-35B-A3B MoE loads (crashes at load without the carried #68194 fix)"
+if serve t0-hum 8180 "$Q4" "${HUM_ENV[@]}" --ARGS-- "${Q4_ARGS[@]}" "${Q4_NOMM[@]}" "${HUM_ARGS[@]}"; then
   canary 8180
 fi
 matrix_rm t0-hum

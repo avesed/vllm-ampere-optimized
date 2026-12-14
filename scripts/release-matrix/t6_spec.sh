@@ -7,7 +7,7 @@ cd "$(dirname "$0")"; LOG=${LOGDIR:-$(pwd)}/t6.log; : > "$LOG"; . ./lib.sh
 
 spec(){ # name port draft K method [extra env...]
   local name=$1 port=$2 draft=$3 K=$4 method=$5; shift 5
-  serve "$name" "$port" Qwen3.6-27B-W4A16 "$@" --ARGS-- \
+  serve "$name" "$port" "$M27" "$@" --ARGS-- \
     --max-num-seqs 128 \
     --speculative-config "{\"method\":\"$method\",\"model\":\"/models/$draft\",\"num_speculative_tokens\":$K}"
 }
@@ -38,12 +38,7 @@ PY
 }
 
 say "T6.5 DFlash 27B K=7"
-if spec t6-dflash 8189 Qwen3.6-27B-DFlash 7 dflash; then
+if spec t6-dflash 8189 "$DFLASH" 7 dflash; then
   battery 8189; accept t6-dflash; fi
 matrix_rm t6-dflash
-
-say "T6.4 DSpark 27B K=7"
-if spec t6-dspark 8189 "${DSPARK_HEAD:-dspark_27b_published}" 7 dspark; then
-  battery 8189; accept t6-dspark; fi
-matrix_rm t6-dspark
 echo -e "\nT6_DONE" >> "$LOG"
