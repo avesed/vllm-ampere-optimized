@@ -3,8 +3,9 @@
 # (a monotonic climb is the leak signal), 0 degenerate outputs and 0 ABNORMAL STARTS. Offending
 # texts are retained so a hit can be judged rather than guessed at.
 #
-# Abnormal start = an output that does not open with the target's thinking preamble ("Here's a
-# thinking process" / "Thinking Process:" on Qwen3.6 / 3.8). It is ~10x more sensitive than the
+# Abnormal start = an output that does not open with the target's thinking preamble (T9_START_RE:
+# "Here's a thinking process" / "Thinking Process:" on Qwen3.6, "We need to respond / answer ..." on
+# Qwen3.8). It is ~10x more sensitive than the
 # 8-identical-lines canary: the 0.31 async accepted-count race (upstream #51571) showed up as 0.9%
 # abnormal starts ("Here for's for 9 the") but only 0.16% fully degenerate outputs. Expected rate
 # with spec decode off, or on a healthy spec path, is 0 in thousands.
@@ -23,8 +24,11 @@ soak(){ # name minutes -- runs the load against :8186 and writes t9_<name>.jsonl
       sleep 60
     done ) & local sampler=$!
   OUT="${LOGDIR:-$(pwd)}/t9_${name}.jsonl" python3 - "$mins" <<'PY' >> "$LOG" 2>&1
-import json, os, random, sys, time, urllib.request, concurrent.futures as cf
+import json, os, random, re, sys, time, urllib.request, concurrent.futures as cf
 mins = int(sys.argv[1]); end = time.time() + mins * 60
+# Match a few words past the first token: the #51571 race kept the first token and garbled the next ones.
+START = re.compile(os.environ.get("T9_START_RE", r"Here's a thinking|Thinking Process|"
+                   r"We need (to )?(respond|answer|reply|produce|give|provide|write|output)\b"))
 random.seed(0); stats = {"ok": 0, "err": 0, "degen": 0, "abnormal": 0}
 out = open(os.environ["OUT"], "w")
 def one(i):
@@ -40,7 +44,7 @@ def one(i):
         return "err"
     lines = [l for l in t.split("\n") if l.strip()]
     degen = len(lines) > 8 and len(set(lines[-8:])) == 1
-    abnormal = not (t.startswith("Here's a thinking") or t.startswith("Thinking Process"))
+    abnormal = not START.match(t)
     out.write(json.dumps({"reps": n, "max_tokens": mt, "degen": degen, "abnormal": abnormal,
                           "head": t[:80], "tail": t[-120:]}) + "\n"); out.flush()
     return "degen" if degen else "abnormal" if abnormal else "ok"
