@@ -42,10 +42,10 @@ print(f"  greedy accept {1 + ac / dr:.3f} over {int(dr)} drafts | output digest 
 PY
 }
 
-for cfg in "dflash Qwen3.6-27B-DFlash" "dspark ${DSPARK_HEAD:-dspark_27b_published}"; do
+for cfg in "dflash $DFLASH"; do
   set -- $cfg
   say "T6g $1 K=7 greedy ($2)"
-  if serve "t6g-$1" 8191 Qwen3.6-27B-W4A16 --ARGS-- --max-num-seqs 64 \
+  if serve "t6g-$1" 8191 "$M27" --ARGS-- --max-num-seqs 64 \
        --speculative-config "{\"method\":\"$1\",\"model\":\"/models/$2\",\"num_speculative_tokens\":7}"; then
     greedy 8191
   fi

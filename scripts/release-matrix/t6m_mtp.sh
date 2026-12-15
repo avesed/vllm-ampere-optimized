@@ -35,7 +35,7 @@ PY
 }
 
 say "T6.1 MTP 27B K=2 (FULL graphs, FA2 kvcache verify default-on)"
-if serve t6m-mtp 8187 Qwen3.6-27B-W4A16 --ARGS-- --max-model-len 20000 --max-num-seqs 64 \
+if serve t6m-mtp 8187 "$M27" --ARGS-- --max-model-len 20000 --max-num-seqs 64 \
      --speculative-config '{"method":"mtp","num_speculative_tokens":2}'; then
   docker logs t6m-mtp 2>&1 | grep -aE "Capturing CUDA graphs|cudagraph_mode|CUDAGraphMode" | tail -2 >> "$LOG"
   # MRv2 bakes the verify route into each FULL graph once; no "capturing=True" line = dead gate.
@@ -53,19 +53,19 @@ fi
 matrix_rm t6m-mtp
 
 say "T6.2b same serve with VLLM_FA2_KVCACHE_VERIFY=0 (A/B: boots, ratio expected lower)"
-if serve t6m-mtp-off 8187 Qwen3.6-27B-W4A16 -e VLLM_FA2_KVCACHE_VERIFY=0 --ARGS-- \
+if serve t6m-mtp-off 8187 "$M27" -e VLLM_FA2_KVCACHE_VERIFY=0 --ARGS-- \
      --max-model-len 20000 --max-num-seqs 64 \
      --speculative-config '{"method":"mtp","num_speculative_tokens":2}'; then
   decode_ratio 8187
 fi
 matrix_rm t6m-mtp-off
 
-say "T6.4b DSpark K=7 exactly-8-token trigger (the original 'DSpark broken' repro) + canary"
-if serve t6m-dspark 8187 Qwen3.6-27B-W4A16 --ARGS-- --max-num-seqs 64 \
-     --speculative-config "{\"method\":\"dspark\",\"model\":\"/models/${DSPARK_HEAD:-dspark_27b_published}\",\"num_speculative_tokens\":7}"; then
+say "T6.4b DFlash K=7 exactly-8-token trigger (K+1 for K=7; the original repro was on DSpark) + canary"
+if serve t6m-dflash 8187 "$M27" --ARGS-- --max-num-seqs 64 \
+     --speculative-config "{\"method\":\"dflash\",\"model\":\"/models/$DFLASH\",\"num_speculative_tokens\":7}"; then
   complete 8187 "请用中文写一句关于春天的话。" 60
   canary 8187
-  accept t6m-dspark
+  accept t6m-dflash
 fi
-matrix_rm t6m-dspark
+matrix_rm t6m-dflash
 echo -e "\nT6M_DONE" >> "$LOG"

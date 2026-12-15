@@ -6,11 +6,10 @@
 set -u
 cd "$(dirname "$0")"; LOG=${LOGDIR:-$(pwd)}/t13.log; : > "$LOG"; . ./lib.sh
 
-Q4=${Q4_CKPT:-Qwen4-35B-A3B-W4A16-AWQ}
 Q4NV=${Q4NV_CKPT:-Qwen4-35B-A3B-W4A16-AWQ-NVFP4PLE}   # same W4 experts, NVFP4 n-gram table
 STEPS=" ${T13_STEPS:-1 2 3 4} "                       # e.g. T13_STEPS="3 4" re-runs only those
 step(){ [[ "$STEPS" == *" $1 "* ]]; }
-Q4_ARGS=(--trust-remote-code --reasoning-parser qwen4 --limit-mm-per-prompt '{"image":0,"video":0}')
+Q4_ARGS+=("${Q4_NOMM[@]}")                          # text-only block; Q4 / Q4_ARGS come from lib.sh
 
 kv_line(){ docker logs "$1" 2>&1 | grep -aE "GPU KV cache size|QSA_TRITON|utils.py:[0-9]+\]   (moe|linear) " | sed 's/^.*INFO //' | sort -u >> "$LOG"; }
 
